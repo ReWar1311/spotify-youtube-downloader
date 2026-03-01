@@ -1,0 +1,258 @@
+{
+  "info": {
+    "name": "Spoti Downloader API",
+    "description": "Download MP3, thumbnail & LRC lyrics from Spotify or YouTube links.\n\n**Workflow:**\n1. POST to `/download` (Spotify) or `/download/youtube` (YouTube) to start a job\n2. Poll `GET /download/{job_id}` until status is `completed`\n3. Fetch files from `/download/{job_id}/mp3`, `/thumbnail`, `/lrc`\n4. Optionally DELETE the job to clean up",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "job_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "spotify_url",
+      "value": "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
+      "type": "string"
+    },
+    {
+      "key": "youtube_url",
+      "value": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/",
+              "host": ["{{base_url}}"],
+              "path": [""]
+            },
+            "description": "Check if the API server is running."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Metadata",
+      "item": [
+        {
+          "name": "Get Track Metadata",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/metadata?url={{spotify_url}}",
+              "host": ["{{base_url}}"],
+              "path": ["metadata"],
+              "query": [
+                {
+                  "key": "url",
+                  "value": "{{spotify_url}}",
+                  "description": "Spotify track URL or URI"
+                }
+              ]
+            },
+            "description": "Fetch track metadata from Spotify without downloading anything."
+          },
+          "response": []
+        },
+        {
+          "name": "Get YouTube Metadata",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/metadata/youtube?url={{youtube_url}}",
+              "host": ["{{base_url}}"],
+              "path": ["metadata", "youtube"],
+              "query": [
+                {
+                  "key": "url",
+                  "value": "{{youtube_url}}",
+                  "description": "YouTube video URL"
+                }
+              ]
+            },
+            "description": "Fetch video metadata from YouTube without downloading anything. Returns title, artist, album, duration, thumbnail URL, view count, and channel."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Spotify Download",
+      "item": [
+        {
+          "name": "Start Spotify Download",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.job_id) {",
+                  "    pm.collectionVariables.set('job_id', jsonData.job_id);",
+                  "    console.log('job_id saved: ' + jsonData.job_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{spotify_url}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/download",
+              "host": ["{{base_url}}"],
+              "path": ["download"]
+            },
+            "description": "Start an async download job from a Spotify track URL. The `job_id` is automatically saved for subsequent requests."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "YouTube Download",
+      "item": [
+        {
+          "name": "Start YouTube Download",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.job_id) {",
+                  "    pm.collectionVariables.set('job_id', jsonData.job_id);",
+                  "    console.log('job_id saved: ' + jsonData.job_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{youtube_url}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/download/youtube",
+              "host": ["{{base_url}}"],
+              "path": ["download", "youtube"]
+            },
+            "description": "Start an async download job from a YouTube video URL. The `job_id` is automatically saved for subsequent requests."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Job Status & Files",
+      "item": [
+        {
+          "name": "Poll Job Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/download/{{job_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["download", "{{job_id}}"]
+            },
+            "description": "Check the status of a download job. Poll until `status` is `completed` or `failed`."
+          },
+          "response": []
+        },
+        {
+          "name": "Download MP3",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/download/{{job_id}}/mp3",
+              "host": ["{{base_url}}"],
+              "path": ["download", "{{job_id}}", "mp3"]
+            },
+            "description": "Download the MP3 file for a completed job. Returns audio/mpeg binary."
+          },
+          "response": []
+        },
+        {
+          "name": "Download Thumbnail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/download/{{job_id}}/thumbnail",
+              "host": ["{{base_url}}"],
+              "path": ["download", "{{job_id}}", "thumbnail"]
+            },
+            "description": "Download the album cover art (JPEG) for a completed job."
+          },
+          "response": []
+        },
+        {
+          "name": "Download LRC Lyrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/download/{{job_id}}/lrc",
+              "host": ["{{base_url}}"],
+              "path": ["download", "{{job_id}}", "lrc"]
+            },
+            "description": "Download the LRC lyrics file for a completed job."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Job",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/download/{{job_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["download", "{{job_id}}"]
+            },
+            "description": "Delete a job and all its downloaded files from the server."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
