@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Spoti Downloader API",
-    "description": "Download MP3, thumbnail & LRC lyrics from Spotify or YouTube links.\n\n**Workflow:**\n1. POST to `/download` (Spotify) or `/download/youtube` (YouTube) to start a job\n2. Poll `GET /download/{job_id}` until status is `completed`\n3. Fetch files from `/download/{job_id}/mp3`, `/thumbnail`, `/lrc`\n4. Optionally DELETE the job to clean up",
+    "description": "Download MP3, video, thumbnail & LRC lyrics from Spotify, YouTube, or Instagram links.\n\n**Workflow:**\n1. (For Spotify playlist endpoint if needed) run `/auth/spotify/login` once, then complete callback.\n2. POST to `/download` (Spotify), `/download/youtube` (YouTube), or `/download/instagram` (Instagram Reel) to start a job\n3. Poll `GET /download/{job_id}` until status is `completed`\n4. Fetch files from `/download/{job_id}/mp3`, `/download/{job_id}/video`, `/thumbnail`, `/lrc`\n5. Optionally DELETE the job to clean up",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -24,6 +24,21 @@
       "key": "youtube_url",
       "value": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
       "type": "string"
+    },
+    {
+      "key": "instagram_url",
+      "value": "https://www.instagram.com/reel/Cw4f0t0N4V4/",
+      "type": "string"
+    },
+    {
+      "key": "spotify_playlist_url",
+      "value": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+      "type": "string"
+    },
+    {
+      "key": "youtube_playlist_url",
+      "value": "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
+      "type": "string"
     }
   ],
   "item": [
@@ -41,6 +56,39 @@
               "path": [""]
             },
             "description": "Check if the API server is running."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Spotify Auth Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/auth/spotify/status",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "spotify", "status"]
+            },
+            "description": "Check whether Spotify user token is available for playlist routes."
+          },
+          "response": []
+        },
+        {
+          "name": "Spotify Auth Login (redirect)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/auth/spotify/login",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "spotify", "login"]
+            },
+            "description": "Starts Spotify OAuth flow. Open this request URL in browser if your API client does not handle OAuth redirects interactively."
           },
           "response": []
         }
@@ -137,6 +185,81 @@
       ]
     },
     {
+      "name": "Playlist",
+      "item": [
+        {
+          "name": "Get Spotify Playlist Songs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/playlist/spotify?url={{spotify_playlist_url}}",
+              "host": ["{{base_url}}"],
+              "path": ["playlist", "spotify"],
+              "query": [
+                {
+                  "key": "url",
+                  "value": "{{spotify_playlist_url}}",
+                  "description": "Spotify playlist URL or URI"
+                }
+              ]
+            },
+            "description": "Get full song list for a Spotify playlist."
+          },
+          "response": [
+            {
+              "name": "Success",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_url}}/playlist/spotify?url={{spotify_playlist_url}}",
+                  "host": ["{{base_url}}"],
+                  "path": ["playlist", "spotify"],
+                  "query": [
+                    {
+                      "key": "url",
+                      "value": "{{spotify_playlist_url}}"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "header": [
+                {
+                  "key": "content-type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\"platform\":\"spotify\",\"playlist\":{\"id\":\"37i9dQZF1DXcBWIGoYBM5M\",\"name\":\"Today's Top Hits\",\"description\":\"Hear the biggest hits right now!\",\"owner\":\"Spotify\",\"total_tracks\":2,\"spotify_url\":\"https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M\",\"cover_url\":\"https://mosaic.scdn.co/640/...\"},\"count\":2,\"songs\":[{\"id\":\"4cOdK2wGLETKBW3PvgPWqT\",\"title\":\"Never Gonna Give You Up\",\"artists\":\"Rick Astley\",\"album\":\"Whenever You Need Somebody\",\"cover_url\":\"https://i.scdn.co/image/ab67616d0000b27...\",\"duration_ms\":212973,\"explicit\":false,\"spotify_url\":\"https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT\",\"added_at\":\"2024-01-15T12:30:00Z\"},{\"id\":\"3n3Ppam7vgaVa1iaRUc9Lp\",\"title\":\"Mr. Brightside\",\"artists\":\"The Killers\",\"album\":\"Hot Fuss\",\"cover_url\":\"https://i.scdn.co/image/ab67616d0000b27...\",\"duration_ms\":222973,\"explicit\":false,\"spotify_url\":\"https://open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp\",\"added_at\":\"2024-01-14T08:45:00Z\"}]}"
+            }
+          ]
+        },
+        {
+          "name": "Get YouTube Playlist Songs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/playlist/youtube?url={{youtube_playlist_url}}",
+              "host": ["{{base_url}}"],
+              "path": ["playlist", "youtube"],
+              "query": [
+                {
+                  "key": "url",
+                  "value": "{{youtube_playlist_url}}",
+                  "description": "YouTube playlist URL"
+                }
+              ]
+            },
+            "description": "Get full song/video list for a YouTube playlist."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "YouTube Download",
       "item": [
         {
@@ -180,6 +303,49 @@
       ]
     },
     {
+      "name": "Instagram Download",
+      "item": [
+        {
+          "name": "Start Instagram Reel Download",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.job_id) {",
+                  "    pm.collectionVariables.set('job_id', jsonData.job_id);",
+                  "    console.log('job_id saved: ' + jsonData.job_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"{{instagram_url}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/download/instagram",
+              "host": ["{{base_url}}"],
+              "path": ["download", "instagram"]
+            },
+            "description": "Start an async download job from an Instagram reel URL. The `job_id` is automatically saved for subsequent requests."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "Job Status & Files",
       "item": [
         {
@@ -207,6 +373,20 @@
               "path": ["download", "{{job_id}}", "mp3"]
             },
             "description": "Download the MP3 file for a completed job. Returns audio/mpeg binary."
+          },
+          "response": []
+        },
+        {
+          "name": "Download Video",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/download/{{job_id}}/video",
+              "host": ["{{base_url}}"],
+              "path": ["download", "{{job_id}}", "video"]
+            },
+            "description": "Download the video file for a completed job (e.g., Instagram reel)."
           },
           "response": []
         },

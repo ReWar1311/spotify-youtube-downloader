@@ -30,6 +30,14 @@ Downloads **MP3**, **album art thumbnail**, and **synced LRC lyrics** (when avai
 
    Edit `.env` and paste in your Client ID and Client Secret.
 
+  Optional (recommended for Spotify playlist routes):
+
+   - Set `SPOTIPY_REDIRECT_URI=http://localhost:8000/auth/spotify/callback`
+  - Add the same Redirect URI in your Spotify app dashboard settings
+  - Then you can authenticate automatically via API routes (see below)
+   - By default, the server will auto-open the Spotify login page on startup if no user token is cached.
+     Set `SPOTIPY_AUTO_AUTH_ON_STARTUP=0` to disable this.
+
 ## Usage
 
 ```bash
@@ -79,6 +87,9 @@ Server starts at `http://localhost:8000`. Interactive docs at `http://localhost:
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/` | Health check |
+| `GET` | `/auth/spotify/status` | Check Spotify user auth status |
+| `GET` | `/auth/spotify/login` | Start Spotify OAuth login (redirect) |
+| `GET` | `/auth/spotify/callback` | OAuth callback (stores user token cache) |
 | `GET` | `/metadata?url=...` | Fetch track metadata (no download) |
 | `POST` | `/download` | Start a download job (async) |
 | `GET` | `/download/{job_id}` | Poll job status |
@@ -103,6 +114,15 @@ curl http://localhost:8000/download/a1b2c3d4e5f6
 # 3. Download the MP3
 curl -O http://localhost:8000/download/a1b2c3d4e5f6/mp3
 ```
+
+### Spotify playlist auth (automatic user token retrieval)
+
+If `/playlist/spotify` returns 403 with app credentials:
+
+1. Open `http://localhost:8000/auth/spotify/login` in your browser and approve access.
+2. Spotify redirects to `/auth/spotify/callback` and token is stored automatically.
+3. Verify with `GET /auth/spotify/status`.
+4. Retry `GET /playlist/spotify?url=...`.
 
 ---
 

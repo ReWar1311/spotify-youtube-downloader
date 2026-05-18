@@ -8,6 +8,8 @@ import re
 import sys
 import json
 import argparse
+import base64
+import shutil
 
 # ── Fix broken TLS CA bundle (e.g. from PostgreSQL overriding the env var) ──
 import certifi
@@ -60,6 +62,20 @@ def sanitize_filename(name: str) -> str:
     return re.sub(r'[\\/*?:"<>|]', "_", name).strip()
 
 
+DEFAULT_PNG_PATH = Path(__file__).resolve().parent / "default.png"
+DEFAULT_PNG_BASE64 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7+"
+    "7fQAAAAASUVORK5CYII="
+)
+
+
+def ensure_default_cover() -> Path:
+    """Ensure default.png exists and return its path."""
+    if not DEFAULT_PNG_PATH.exists():
+        DEFAULT_PNG_PATH.write_bytes(base64.b64decode(DEFAULT_PNG_BASE64))
+    return DEFAULT_PNG_PATH
+
+
 # ════════════════════════════════════════════════════════════════════════════
 # 1. Fetch Spotify metadata
 # ════════════════════════════════════════════════════════════════════════════
@@ -91,14 +107,28 @@ def get_track_metadata(sp: spotipy.Spotify, track_id: str) -> dict:
 # 2. Download the thumbnail
 # ════════════════════════════════════════════════════════════════════════════
 
-def download_thumbnail(url: str, dest: Path) -> Path:
-    """Download the album artwork and save it as a JPEG."""
-    print(f"  [thumbnail] Downloading cover art …")
-    resp = requests.get(url, timeout=30)
-    resp.raise_for_status()
-    dest.write_bytes(resp.content)
-    print(f"  [thumbnail] Saved → {dest}")
-    return dest
+def download_thumbnail(url: str | None, dest: Path) -> Path:
+    """Download cover art, or fall back to local default.png when unavailable."""
+    default_cover = ensure_default_cover()
+
+    if not url:
+        fallback_dest = dest.with_suffix(".png")
+        shutil.copyfile(default_cover, fallback_dest)
+        print(f"  [thumbnail] No cover URL – using fallback → {fallback_dest}")
+        return fallback_dest
+
+    print("  [thumbnail] Downloading cover art …")
+    try:
+        resp = requests.get(url, timeout=30)
+        resp.raise_for_status()
+        dest.write_bytes(resp.content)
+        print(f"  [thumbnail] Saved → {dest}")
+        return dest
+    except Exception as exc:
+        fallback_dest = dest.with_suffix(".png")
+        shutil.copyfile(default_cover, fallback_dest)
+        print(f"  [thumbnail] Warning: {exc} – using fallback → {fallback_dest}")
+        return fallback_dest
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -204,9 +234,7 @@ def download_from_youtube(youtube_url: str, output_dir: str = "downloads") -> di
     print(f"  [mp3] Saved → {mp3_path}")
 
     # 4. Thumbnail
-    cover_path = None
-    if cover_url:
-        cover_path = download_thumbnail(cover_url, cover_dest)
+    cover_path = download_thumbnail(cover_url, cover_dest)
 
     # 5. Lyrics
     first_artist = meta["artists"].split(",")[0].strip()
@@ -217,14 +245,142 @@ def download_from_youtube(youtube_url: str, output_dir: str = "downloads") -> di
 
     print("\n✅ YouTube download complete!")
     print(f"   MP3       : {mp3_path}")
-    if cover_path:
-        print(f"   Thumbnail : {cover_path}")
+    print(f"   Thumbnail : {cover_path}")
     if lrc_path:
         print(f"   Lyrics    : {lrc_path}")
 
     return {
         "mp3": str(mp3_path),
-        "thumbnail": str(cover_path) if cover_path else None,
+        "thumbnail": str(cover_path),
+        "lrc": str(lrc_path) if lrc_path else None,
+        "metadata": meta,
+    }
+
+
+def _find_downloaded_media(dest_stem: Path) -> Path:
+    """Find downloaded media file for a given destination stem."""
+    preferred_exts = (".mp4", ".mkv", ".webm", ".mov")
+
+    for ext in preferred_exts:
+        candidate = dest_stem.with_suffix(ext)
+        if candidate.exists():
+            return candidate
+
+    # Fallback: pick first file with matching stem
+    matches = sorted(dest_stem.parent.glob(f"{dest_stem.name}.*"))
+    if matches:
+        return matches[0]
+
+    raise FileNotFoundError(f"Media not found for destination stem: {dest_stem}")
+
+
+def download_from_instagram(instagram_url: str, output_dir: str = "downloads") -> dict:
+    """
+    Download an Instagram reel video + thumbnail from a direct Instagram URL.
+    """
+    print(f"\n▶ Instagram URL: {instagram_url}")
+
+    # 1. Extract reel info first
+    print("  [ig] Extracting reel info …")
+    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+        info = ydl.extract_info(instagram_url, download=False)
+
+    title = info.get("title") or f"reel_{info.get('id', 'unknown')}"
+    creator = (
+        info.get("uploader")
+        or info.get("channel")
+        or info.get("creator")
+        or "instagram"
+    )
+    duration_ms = int(info.get("duration", 0) or 0) * 1000
+    thumbnails = info.get("thumbnails", [])
+    cover_url = thumbnails[-1]["url"] if thumbnails else None
+
+    meta = {
+        "id": info.get("id", ""),
+        "title": title,
+        "artists": creator,
+        "album": "Instagram Reel",
+        "release_date": "",
+        "track_number": 0,
+        "cover_url": cover_url,
+        "duration_ms": duration_ms,
+    }
+
+    print(f"  Title   : {meta['title']}")
+    print(f"  Creator : {meta['artists']}")
+
+    # 2. Prepare output folder
+    safe_name = sanitize_filename(f"{meta['artists']} - {meta['title']}")
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    video_dest = out / safe_name
+    mp3_dest = out / safe_name
+    cover_dest = out / f"{safe_name}.jpg"
+    lrc_dest = out / f"{safe_name}.lrc"
+
+    # 3. Download reel video
+    print("  [video] Downloading reel …")
+    ydl_opts = {
+        "format": "bestvideo*+bestaudio/best",
+        "merge_output_format": "mp4",
+        "outtmpl": str(video_dest.with_suffix(".%(ext)s")),
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.download([instagram_url])
+
+    video_path = _find_downloaded_media(video_dest)
+    print(f"  [video] Saved → {video_path}")
+
+    # 4. Download MP3 audio
+    print("  [mp3] Extracting audio …")
+    audio_opts = {
+        "format": "bestaudio/best",
+        "outtmpl": str(mp3_dest.with_suffix(".%(ext)s")),
+        "postprocessors": [
+            {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": "mp3",
+                "preferredquality": "320",
+            }
+        ],
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+    }
+    with yt_dlp.YoutubeDL(audio_opts) as ydl:
+        ydl.download([instagram_url])
+
+    mp3_path = mp3_dest.with_suffix(".mp3")
+    if not mp3_path.exists():
+        raise FileNotFoundError(f"MP3 not found at expected path: {mp3_path}")
+    print(f"  [mp3] Saved → {mp3_path}")
+
+    # 5. Thumbnail (with fallback)
+    cover_path = download_thumbnail(cover_url, cover_dest)
+
+    # 6. Lyrics (with fallback)
+    first_artist = meta["artists"].split(",")[0].strip()
+    lrc_path = fetch_lyrics(meta["title"], first_artist, lrc_dest)
+
+    # 7. Embed tags in MP3
+    embed_metadata(mp3_path, meta, cover_path, lrc_path)
+
+    print("\n✅ Instagram reel download complete!")
+    print(f"   Video     : {video_path}")
+    print(f"   MP3       : {mp3_path}")
+    print(f"   Thumbnail : {cover_path}")
+    if lrc_path:
+        print(f"   Lyrics    : {lrc_path}")
+
+    return {
+        "video": str(video_path),
+        "mp3": str(mp3_path),
+        "thumbnail": str(cover_path),
         "lrc": str(lrc_path) if lrc_path else None,
         "metadata": meta,
     }
@@ -320,9 +476,10 @@ def embed_metadata(mp3_path: Path, meta: dict, cover_path: Path | None,
     tags.add(TRCK(encoding=3, text=str(meta["track_number"])))
 
     if cover_path and cover_path.exists():
+        cover_mime = "image/png" if cover_path.suffix.lower() == ".png" else "image/jpeg"
         tags.add(APIC(
             encoding=3,
-            mime="image/jpeg",
+            mime=cover_mime,
             type=3,  # front cover
             desc="Cover",
             data=cover_path.read_bytes(),
@@ -377,9 +534,7 @@ def run_pipeline(spotify_url: str, output_dir: str = "downloads"):
     lrc_dest   = out / f"{safe_name}.lrc"
 
     # ── 2. Thumbnail ─────────────────────────────────────────────────────
-    cover_path = None
-    if meta["cover_url"]:
-        cover_path = download_thumbnail(meta["cover_url"], cover_dest)
+    cover_path = download_thumbnail(meta.get("cover_url"), cover_dest)
 
     # ── 3. MP3 ───────────────────────────────────────────────────────────
     search_query = f"{meta['artists']} - {meta['title']} audio"
@@ -395,8 +550,7 @@ def run_pipeline(spotify_url: str, output_dir: str = "downloads"):
     # ── Summary ──────────────────────────────────────────────────────────
     print("\n✅ Pipeline complete!")
     print(f"   MP3       : {mp3_path}")
-    if cover_path:
-        print(f"   Thumbnail : {cover_path}")
+    print(f"   Thumbnail : {cover_path}")
     if lrc_path:
         print(f"   Lyrics    : {lrc_path}")
     else:
@@ -404,7 +558,7 @@ def run_pipeline(spotify_url: str, output_dir: str = "downloads"):
 
     return {
         "mp3": str(mp3_path),
-        "thumbnail": str(cover_path) if cover_path else None,
+        "thumbnail": str(cover_path),
         "lrc": str(lrc_path) if lrc_path else None,
         "metadata": meta,
     }
