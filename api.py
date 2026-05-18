@@ -31,8 +31,11 @@ from downloader import (
     embed_metadata,
     sanitize_filename,
     ensure_default_cover,
+    ytdlp_opts,
+    format_ytdlp_error,
 )
 import yt_dlp
+from yt_dlp.utils import DownloadError
 import requests
 
 import spotipy
@@ -133,6 +136,13 @@ def get_spotify_access_token() -> tuple[str, str]:
     if not token:
         raise HTTPException(status_code=500, detail="Failed to obtain Spotify access token.")
     return token, "client-credentials"
+
+
+def _raise_ytdlp_http_error(exc: Exception):
+    message = format_ytdlp_error(exc)
+    lower_message = message.lower()
+    status_code = 403 if "not a bot" in lower_message or "sign in to confirm" in lower_message else 502
+    raise HTTPException(status_code=status_code, detail=message) from exc
 
 
 def _get_cached_or_refreshed_user_token(oauth: SpotifyOAuth) -> dict | None:
@@ -458,14 +468,17 @@ def get_youtube_playlist_songs(url: str) -> dict:
     if not re.search(r"(youtube\.com|youtu\.be)", url):
         raise HTTPException(status_code=400, detail="Not a valid YouTube URL")
 
-    ydl_opts = {
+    opts = ytdlp_opts({
         "quiet": True,
         "no_warnings": True,
         "extract_flat": "in_playlist",
         "skip_download": True,
-    }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    })
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except DownloadError as exc:
+        _raise_ytdlp_http_error(exc)
 
     entries = info.get("entries") or []
     if not entries:
@@ -632,7 +645,7 @@ def _run_download(job_id: str, spotify_url: str):
 
     except Exception as exc:
         jobs[job_id]["status"] = "failed"
-        jobs[job_id]["error"] = str(exc)
+        jobs[job_id]["error"] = format_ytdlp_error(exc)
 
 
 def _run_youtube_download(job_id: str, youtube_url: str):
@@ -654,7 +667,7 @@ def _run_youtube_download(job_id: str, youtube_url: str):
 
     except Exception as exc:
         jobs[job_id]["status"] = "failed"
-        jobs[job_id]["error"] = str(exc)
+        jobs[job_id]["error"] = format_ytdlp_error(exc)
 
 
 def _run_instagram_download(job_id: str, instagram_url: str):
@@ -677,7 +690,7 @@ def _run_instagram_download(job_id: str, instagram_url: str):
 
     except Exception as exc:
         jobs[job_id]["status"] = "failed"
-        jobs[job_id]["error"] = str(exc)
+        jobs[job_id]["error"] = format_ytdlp_error(exc)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -790,14 +803,18 @@ def metadata(url: str = Query(..., description="Spotify track URL or URI")):
 
 
 # ── GET /metadata/youtube?url=... ────────────────────────────────────────
+@app.get("/api/metadata/youtube", tags=["Metadata"], include_in_schema=False)
 @app.get("/metadata/youtube", tags=["Metadata"])
 def youtube_metadata(url: str = Query(..., description="YouTube video URL")):
     """Fetch video metadata from YouTube without downloading anything."""
     if not re.search(r"(youtube\.com|youtu\.be)", url):
         raise HTTPException(status_code=400, detail="Not a valid YouTube URL")
 
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
-        info = ydl.extract_info(url, download=False)
+    try:
+        with yt_dlp.YoutubeDL(ytdlp_opts()) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except DownloadError as exc:
+        _raise_ytdlp_http_error(exc)
 
     thumbnails = info.get("thumbnails", [])
     return {

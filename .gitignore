@@ -1,0 +1,8 @@
+# .env
+# __pycache__/
+# *.pyc
+# downloads/
+# .venv/
+# venv/
+# cookies*.txt
+# youtube-cookies.txt

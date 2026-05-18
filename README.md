@@ -35,8 +35,25 @@ Downloads **MP3**, **album art thumbnail**, and **synced LRC lyrics** (when avai
    - Set `SPOTIPY_REDIRECT_URI=http://localhost:8000/auth/spotify/callback`
   - Add the same Redirect URI in your Spotify app dashboard settings
   - Then you can authenticate automatically via API routes (see below)
-   - By default, the server will auto-open the Spotify login page on startup if no user token is cached.
+  - By default, the server will auto-open the Spotify login page on startup if no user token is cached.
      Set `SPOTIPY_AUTO_AUTH_ON_STARTUP=0` to disable this.
+
+### YouTube cookies on EC2 / Docker
+
+Cloud hosts such as EC2 can trigger YouTube bot checks even when the same URL works locally. Export cookies from a browser where YouTube works, keep the file private, and mount it into the container:
+
+```bash
+yt-dlp --cookies-from-browser chrome --cookies youtube-cookies.txt
+
+docker run -p 8000:8000 \
+  -e SPOTIPY_CLIENT_ID=your_id \
+  -e SPOTIPY_CLIENT_SECRET=your_secret \
+  -e YTDLP_COOKIES_FILE=/run/secrets/youtube-cookies.txt \
+  -v "$PWD/youtube-cookies.txt:/run/secrets/youtube-cookies.txt:ro" \
+  spoti-downloader
+```
+
+The cookies file must be in Netscape/Mozilla cookies.txt format. If YouTube still challenges the EC2 IP after cookies, set `YTDLP_PROXY` to a proxy URL.
 
 ## Usage
 

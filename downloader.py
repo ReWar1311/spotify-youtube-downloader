@@ -76,6 +76,53 @@ def ensure_default_cover() -> Path:
     return DEFAULT_PNG_PATH
 
 
+def _first_env(*names: str) -> str | None:
+    for name in names:
+        value = os.getenv(name)
+        if value:
+            return value
+    return None
+
+
+def ytdlp_opts(overrides: dict | None = None, **extra) -> dict:
+    """Return shared yt-dlp options, including optional server-side auth."""
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+    }
+
+    cookies_file = _first_env("YTDLP_COOKIES_FILE", "YOUTUBE_COOKIES_FILE")
+    if cookies_file:
+        opts["cookiefile"] = cookies_file
+
+    proxy = _first_env("YTDLP_PROXY")
+    if proxy:
+        opts["proxy"] = proxy
+
+    if overrides:
+        opts.update(overrides)
+    opts.update(extra)
+    return opts
+
+
+def format_ytdlp_error(exc: Exception) -> str:
+    """Add deployment hints to common yt-dlp failures."""
+    message = str(exc)
+    lower_message = message.lower()
+    if "not a bot" in lower_message or "sign in to confirm" in lower_message:
+        cookies_file = _first_env("YTDLP_COOKIES_FILE", "YOUTUBE_COOKIES_FILE")
+        if cookies_file:
+            return (
+                f"{message} yt-dlp is using cookies from {cookies_file}; "
+                "refresh that file or set YTDLP_PROXY if the EC2 IP is still challenged."
+            )
+        return (
+            f"{message} Configure YTDLP_COOKIES_FILE with a mounted Netscape cookies.txt "
+            "inside the container. If YouTube still challenges the EC2 IP, also set YTDLP_PROXY."
+        )
+    return message
+
+
 # ════════════════════════════════════════════════════════════════════════════
 # 1. Fetch Spotify metadata
 # ════════════════════════════════════════════════════════════════════════════
@@ -138,7 +185,7 @@ def download_thumbnail(url: str | None, dest: Path) -> Path:
 def download_mp3(query: str, dest: Path) -> Path:
     """Search YouTube for the track and download as MP3."""
     print(f"  [mp3] Searching & downloading: {query} …")
-    ydl_opts = {
+    opts = ytdlp_opts({
         "format": "bestaudio/best",
         "outtmpl": str(dest.with_suffix(".%(ext)s")),
         "postprocessors": [
@@ -148,13 +195,11 @@ def download_mp3(query: str, dest: Path) -> Path:
                 "preferredquality": "320",
             }
         ],
-        "quiet": True,
-        "no_warnings": True,
         "noplaylist": True,
         "default_search": "ytsearch1",  # first result
-    }
+    })
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+    with yt_dlp.YoutubeDL(opts) as ydl:
         ydl.download([query])
 
     mp3_path = dest.with_suffix(".mp3")
@@ -174,7 +219,7 @@ def download_from_youtube(youtube_url: str, output_dir: str = "downloads") -> di
 
     # 1. Extract video info first
     print("  [yt] Extracting video info …")
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+    with yt_dlp.YoutubeDL(ytdlp_opts()) as ydl:
         info = ydl.extract_info(youtube_url, download=False)
 
     title = info.get("track") or info.get("title", "Unknown")
@@ -211,7 +256,7 @@ def download_from_youtube(youtube_url: str, output_dir: str = "downloads") -> di
 
     # 3. Download MP3 (direct URL, no search)
     print(f"  [mp3] Downloading …")
-    ydl_opts = {
+    opts = ytdlp_opts({
         "format": "bestaudio/best",
         "outtmpl": str(mp3_dest.with_suffix(".%(ext)s")),
         "postprocessors": [
@@ -221,11 +266,9 @@ def download_from_youtube(youtube_url: str, output_dir: str = "downloads") -> di
                 "preferredquality": "320",
             }
         ],
-        "quiet": True,
-        "no_warnings": True,
         "noplaylist": True,
-    }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+    })
+    with yt_dlp.YoutubeDL(opts) as ydl:
         ydl.download([youtube_url])
 
     mp3_path = mp3_dest.with_suffix(".mp3")
@@ -282,7 +325,7 @@ def download_from_instagram(instagram_url: str, output_dir: str = "downloads") -
 
     # 1. Extract reel info first
     print("  [ig] Extracting reel info …")
-    with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+    with yt_dlp.YoutubeDL(ytdlp_opts()) as ydl:
         info = ydl.extract_info(instagram_url, download=False)
 
     title = info.get("title") or f"reel_{info.get('id', 'unknown')}"
@@ -322,15 +365,13 @@ def download_from_instagram(instagram_url: str, output_dir: str = "downloads") -
 
     # 3. Download reel video
     print("  [video] Downloading reel …")
-    ydl_opts = {
+    opts = ytdlp_opts({
         "format": "bestvideo*+bestaudio/best",
         "merge_output_format": "mp4",
         "outtmpl": str(video_dest.with_suffix(".%(ext)s")),
-        "quiet": True,
-        "no_warnings": True,
         "noplaylist": True,
-    }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+    })
+    with yt_dlp.YoutubeDL(opts) as ydl:
         ydl.download([instagram_url])
 
     video_path = _find_downloaded_media(video_dest)
@@ -338,7 +379,7 @@ def download_from_instagram(instagram_url: str, output_dir: str = "downloads") -
 
     # 4. Download MP3 audio
     print("  [mp3] Extracting audio …")
-    audio_opts = {
+    audio_opts = ytdlp_opts({
         "format": "bestaudio/best",
         "outtmpl": str(mp3_dest.with_suffix(".%(ext)s")),
         "postprocessors": [
@@ -348,10 +389,8 @@ def download_from_instagram(instagram_url: str, output_dir: str = "downloads") -
                 "preferredquality": "320",
             }
         ],
-        "quiet": True,
-        "no_warnings": True,
         "noplaylist": True,
-    }
+    })
     with yt_dlp.YoutubeDL(audio_opts) as ydl:
         ydl.download([instagram_url])
 
